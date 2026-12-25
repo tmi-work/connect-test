@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>접속 시험 페이지</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#172033;font:16px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:480px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.desc{margin:0 0 20px;color:#56627a;font-size:14px}
+.row{background:#fff;border:1px solid #dfe4ee;border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.row b{display:block;font-size:15px}
+.result{font-size:14px;color:#56627a;overflow-wrap:anywhere}
+.ok{color:#0d6e49;font-weight:600}
+.bad{color:#b42318;font-weight:600}
+button{width:100%;min-height:50px;margin-top:10px;border:0;border-radius:10px;background:#2457d6;color:#fff;font:600 16px/1.2 inherit;font-family:inherit;cursor:pointer}
+button:disabled{opacity:.55}
+button:focus-visible{outline:3px solid #9db8ff;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<h1>접속 시험 페이지</h1>
+<p class="desc">휴대폰에서 열리는지 확인하는 시험용 화면이에요. 이름이나 번호는 입력하지 않아요.</p>
+<div class="row"><b>1. 페이지 열기</b><div class="result" id="rOpen">확인 중</div></div>
+<div class="row"><b>2. 휴대폰에 저장</b><div class="result" id="rStore">확인 중</div></div>
+<div class="row"><b>3. 서버 연결</b><div class="result" id="rServer" aria-live="polite">아직 확인 전</div><button id="bServer">서버 연결 확인</button></div>
+<div class="row"><b>4. 위치(GPS)</b><div class="result" id="rGps" aria-live="polite">아직 확인 전. 위치는 서버로 보내지 않아요.</div><button id="bGps">위치 확인</button></div>
+</main>
+<script>
+// 시험용 Apps Script를 배포한 뒤 /exec 주소를 넣습니다.
+const SERVER_URL = 'https://script.google.com/macros/s/AKfycbwwQmp9llJ8OgQLxHjTl2sld3cVXL97PXGC2ihXxqd5VfP3Ph0t6d6Bg-D_GoGpXme7BA/exec';
+const $ = id => document.getElementById(id);
+function show(id, ok, text) { $(id).textContent = text; $(id).className = 'result ' + (ok ? 'ok' : 'bad'); }
+
+function browserName() {
+  const u = navigator.userAgent;
+  if (/KAKAOTALK/i.test(u)) return '카카오톡 안의 브라우저';
+  if (/NAVER/i.test(u)) return '네이버 앱 안의 브라우저';
+  if (/SamsungBrowser/i.test(u)) return '삼성 인터넷';
+  if (/CriOS|Chrome/i.test(u)) return '크롬 계열';
+  if (/Safari/i.test(u)) return 'Safari 계열';
+  return '기타 브라우저';
+}
+show('rOpen', true, '성공 · ' + browserName());
+
+try {
+  const before = localStorage.getItem('tmi_test_visit');
+  localStorage.setItem('tmi_test_visit', '1');
+  if (localStorage.getItem('tmi_test_visit') !== '1') throw new Error();
+  show('rStore', true, before ? '성공 · 지난번 방문이 기억돼 있어요' : '성공 · 처음 방문이에요. 닫았다가 다시 열어보세요');
+} catch (e) { show('rStore', false, '실패 · 이 브라우저는 저장이 막혀 있어요'); }
+
+$('bServer').onclick = async () => {
+  const b = $('bServer'); b.disabled = true; $('rServer').className = 'result'; $('rServer').textContent = '연결 중';
+  const nonce = Math.random().toString(36).slice(2);
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    // 구글 로그인 정보를 보내지 않고, 사전 요청이 생기지 않는 형식으로 호출합니다.
+    const r = await fetch(SERVER_URL, { method: 'POST', credentials: 'omit', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'ping', nonce }), signal: ctl.signal });
+    const d = await r.json();
+    if (!d.ok || d.nonce !== nonce) throw new Error('응답 내용이 달라요');
+    show('rServer', true, '성공 · 서버 시각 ' + d.time);
+  } catch (e) { show('rServer', false, '실패 · ' + (e.name === 'AbortError' ? '20초 안에 응답이 없어요' : e.message)); }
+  clearTimeout(timer); b.disabled = false;
+};
+
+$('bGps').onclick = () => {
+  if (!navigator.geolocation) return show('rGps', false, '실패 · 위치 기능이 없는 브라우저예요');
+  const b = $('bGps'); b.disabled = true; $('rGps').className = 'result'; $('rGps').textContent = '위치 확인 중';
+  navigator.geolocation.getCurrentPosition(
+    p => { show('rGps', true, '성공 · 정확도 약 ' + Math.round(p.coords.accuracy) + 'm'); b.disabled = false; },
+    e => { show('rGps', false, '실패 · ' + (e.code === 1 ? '위치 권한이 꺼져 있어요' : e.code === 3 ? '시간이 초과됐어요' : '위치를 찾지 못했어요')); b.disabled = false; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+};
+</script>
+</body>
+</html>
